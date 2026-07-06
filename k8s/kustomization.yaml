@@ -1,0 +1,30 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: inventario
+
+resources:
+  - 00-namespace.yaml
+  - 02-mysql-configmap.yaml
+  - 03-mysql-pvc.yaml
+  - 04-mysql-deployment.yaml
+  - 05-mysql-service.yaml
+  - 06-backend-configmap.yaml
+  - 07-backend-deployment.yaml
+  - 08-backend-service.yaml
+  - 09-backend-hpa.yaml
+  - 10-frontend-deployment.yaml
+  - 11-frontend-service.yaml
+  - 12-frontend-hpa.yaml
+
+# El Secret con las credenciales de MySQL NO se genera aqui: lo crea el job
+# "deploy" del pipeline de forma imperativa a partir de GitHub Secrets.
+# Ver k8s/01-mysql-secret.example.yaml para la referencia de su forma.
+
+images:
+  - name: ACCOUNT_ID.dkr.ecr.REGION.amazonaws.com/inventario-backend
+    newName: ACCOUNT_ID.dkr.ecr.REGION.amazonaws.com/inventario-backend
+    newTag: latest
+  - name: ACCOUNT_ID.dkr.ecr.REGION.amazonaws.com/inventario-frontend
+    newName: ACCOUNT_ID.dkr.ecr.REGION.amazonaws.com/inventario-frontend
+    newTag: latest

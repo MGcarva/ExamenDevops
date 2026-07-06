@@ -1,0 +1,62 @@
+name: Infraestructura - Terraform (VPC + ECR + EKS)
+
+# Disparo manual unicamente: crear/actualizar infraestructura tiene costo y no
+# debe ejecutarse en cada push. Se ejecuta una vez al inicio del proyecto o
+# cuando cambian los archivos en infra/terraform/.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Accion a ejecutar
+        type: choice
+        options: [plan, apply, destroy]
+        default: plan
+
+defaults:
+  run:
+    working-directory: infra/terraform
+
+jobs:
+  terraform:
+    name: Terraform ${{ inputs.action }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar credenciales AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v3
+
+      - name: Terraform init
+        run: terraform init
+
+      - name: Terraform plan
+        run: |
+          terraform plan -out=tfplan \
+            -var="aws_region=${{ secrets.AWS_REGION }}" \
+            -var="cluster_name=${{ secrets.EKS_CLUSTER_NAME }}" \
+            -var="eks_cluster_role_name=${{ secrets.EKS_CLUSTER_ROLE_NAME }}" \
+            -var="eks_node_role_name=${{ secrets.EKS_NODE_ROLE_NAME }}"
+
+      - name: Terraform apply
+        if: inputs.action == 'apply'
+        run: terraform apply tfplan
+
+      - name: Terraform destroy
+        if: inputs.action == 'destroy'
+        run: |
+          terraform destroy -auto-approve \
+            -var="aws_region=${{ secrets.AWS_REGION }}" \
+            -var="cluster_name=${{ secrets.EKS_CLUSTER_NAME }}" \
+            -var="eks_cluster_role_name=${{ secrets.EKS_CLUSTER_ROLE_NAME }}" \
+            -var="eks_node_role_name=${{ secrets.EKS_NODE_ROLE_NAME }}"
+
+      - name: Mostrar outputs
+        if: inputs.action == 'apply'
+        run: terraform output

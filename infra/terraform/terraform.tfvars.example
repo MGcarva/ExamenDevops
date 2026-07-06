@@ -1,0 +1,11 @@
+# Copiar a "terraform.tfvars" (ignorado por git) y completar.
+# Las credenciales de AWS NO van aqui: se configuran como variables de
+# entorno (ver infra/terraform/run-terraform.ps1).
+
+aws_region   = "us-east-1"
+cluster_name = "inventario-eks"
+
+# Copiar estos nombres desde la consola AWS > IAM > Roles (AWS Academy
+# Learner Lab crea estos roles automaticamente por cuenta, con nombre random).
+eks_cluster_role_name = "REEMPLAZAR-nombre-rol-cluster"
+eks_node_role_name    = "REEMPLAZAR-nombre-rol-nodegroup"

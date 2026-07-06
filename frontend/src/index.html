@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gestion de Inventario</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>Gestion de Inventario</h1>
+    <p>CRUD de productos - Frontend + Backend + MySQL en contenedores</p>
+  </header>
+
+  <main>
+    <section class="form-section">
+      <h2>Nuevo producto</h2>
+      <form id="producto-form">
+        <input type="hidden" id="producto-id" />
+        <input type="text" id="nombre" placeholder="Nombre" required />
+        <input type="text" id="descripcion" placeholder="Descripcion" />
+        <input type="number" id="precio" placeholder="Precio" step="0.01" required />
+        <input type="number" id="stock" placeholder="Stock" required />
+        <button type="submit">Guardar</button>
+        <button type="button" id="cancelar-edicion" hidden>Cancelar</button>
+      </form>
+    </section>
+
+    <section class="tabla-section">
+      <h2>Productos</h2>
+      <table id="tabla-productos">
+        <thead>
+          <tr>
+            <th>ID</th><th>Nombre</th><th>Descripcion</th><th>Precio</th><th>Stock</th><th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

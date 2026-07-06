@@ -1,0 +1,11 @@
+{
+  "name": "inventario-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/app.js --minify --outfile=dist/app.js && esbuild src/style.css --minify --outfile=dist/style.css && cp src/index.html dist/index.html"
+  },
+  "devDependencies": {
+    "esbuild": "^0.23.0"
+  }
+}

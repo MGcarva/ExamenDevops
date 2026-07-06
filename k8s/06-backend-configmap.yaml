@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-config
+  namespace: inventario
+data:
+  DB_HOST: "db"
+  DB_PORT: "3306"
+  PORT: "3000"

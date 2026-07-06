@@ -1,0 +1,149 @@
+name: CI/CD - Build, Test, Push y Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+env:
+  AWS_REGION: ${{ secrets.AWS_REGION }}
+  ECR_BACKEND_REPO: inventario-backend
+  ECR_FRONTEND_REPO: inventario-frontend
+  EKS_CLUSTER_NAME: ${{ secrets.EKS_CLUSTER_NAME }}
+
+jobs:
+  # ---------------------------------------------------------------
+  # 1) TEST: valida el backend en cada push y pull request
+  # ---------------------------------------------------------------
+  test:
+    name: Test backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Instalar dependencias
+        working-directory: backend
+        run: npm ci
+
+      - name: Ejecutar pruebas unitarias
+        working-directory: backend
+        run: npm test
+
+  # ---------------------------------------------------------------
+  # 2) BUILD + PUSH: construye las imagenes y las publica en ECR
+  #    Solo en push a main (no en pull requests)
+  # ---------------------------------------------------------------
+  build-and-push:
+    name: Build y push a Amazon ECR
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      image-tag: ${{ steps.vars.outputs.image-tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Definir tag de imagen (SHA corto)
+        id: vars
+        run: echo "image-tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Configurar credenciales AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login en Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build y push - backend
+        working-directory: backend
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          TAG: ${{ steps.vars.outputs.image-tag }}
+        run: |
+          docker build -t "$REGISTRY/$ECR_BACKEND_REPO:$TAG" -t "$REGISTRY/$ECR_BACKEND_REPO:latest" .
+          docker push "$REGISTRY/$ECR_BACKEND_REPO:$TAG"
+          docker push "$REGISTRY/$ECR_BACKEND_REPO:latest"
+
+      - name: Build y push - frontend
+        working-directory: frontend
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          TAG: ${{ steps.vars.outputs.image-tag }}
+        run: |
+          docker build -t "$REGISTRY/$ECR_FRONTEND_REPO:$TAG" -t "$REGISTRY/$ECR_FRONTEND_REPO:latest" .
+          docker push "$REGISTRY/$ECR_FRONTEND_REPO:$TAG"
+          docker push "$REGISTRY/$ECR_FRONTEND_REPO:latest"
+
+  # ---------------------------------------------------------------
+  # 3) DEPLOY: actualiza el clúster EKS con las nuevas imagenes
+  # ---------------------------------------------------------------
+  deploy:
+    name: Deploy a Amazon EKS
+    needs: build-and-push
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar credenciales AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Obtener registry de ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Configurar kubeconfig del clúster EKS
+        run: aws eks update-kubeconfig --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION"
+
+      - name: Crear/actualizar Secret de MySQL (no versionado en el repo)
+        run: |
+          kubectl create namespace inventario --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret generic mysql-secret --namespace inventario \
+            --from-literal=MYSQL_ROOT_PASSWORD="${{ secrets.MYSQL_ROOT_PASSWORD }}" \
+            --from-literal=MYSQL_USER=app_user \
+            --from-literal=MYSQL_PASSWORD="${{ secrets.MYSQL_PASSWORD }}" \
+            --from-literal=MYSQL_DATABASE=inventario \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Instalar kustomize
+        uses: imranismail/setup-kustomize@v2
+
+      - name: Fijar tag de imagenes con Kustomize
+        working-directory: k8s
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          TAG: ${{ needs.build-and-push.outputs.image-tag }}
+        run: |
+          kustomize edit set image \
+            ACCOUNT_ID.dkr.ecr.REGION.amazonaws.com/inventario-backend="$REGISTRY/$ECR_BACKEND_REPO:$TAG" \
+            ACCOUNT_ID.dkr.ecr.REGION.amazonaws.com/inventario-frontend="$REGISTRY/$ECR_FRONTEND_REPO:$TAG"
+
+      - name: Aplicar manifiestos
+        run: kubectl apply -k k8s/
+
+      - name: Esperar rollout
+        run: |
+          kubectl rollout status deployment/db -n inventario --timeout=180s
+          kubectl rollout status deployment/backend -n inventario --timeout=180s
+          kubectl rollout status deployment/frontend -n inventario --timeout=180s
+
+      - name: Mostrar endpoint publico
+        run: kubectl get svc frontend -n inventario -o wide
